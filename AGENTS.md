@@ -52,7 +52,7 @@ Every added option row has `↑` and `↓` buttons that move it one place earlie
 The options section can add one quick-selection row. It accepts a composition formula made of `<species><decimal percentage>` pairs, e.g. `Al80Cu20` or `Fe50Ni30Cr20`, and every character must belong to a pair so no species is silently dropped. After parsing, the GUI asks which species the atoms are taken from (or whether to use a normal option instead), counts the atoms produced by the source and the options placed before the row (so `-duplicate` is taken into account), and turns the formula into `-select random <N> <source>` + `-substitute <source> <species>` pairs. Without a preceding `-duplicate` it warns that rounding in a small cell can change the composition a lot. Applying the formula locks the options but keeps them visible and shows the generated commands; `Edit` unlocks them and invalidates the plan. Before running Atomsk, a confirmation dialog warns that quick selection is still in beta and points bug reports at the project issue tracker (https://github.com/Kuina-chan/atomsk-gui/issues).
 
 ## About the Linux build
-Linux build uses Electron for the user interface. Linux build will provide via either flatpak, AppImage, .rpm package and .deb package (`npm run dist:linux`)
+Linux build uses Electron for the user interface. Linux builds are distributed as an AppImage only (`npm run dist:linux`).
 
 ## About the Windows build
 Windows build will contain everything it need in a zip folder (`npm run dist:windows`). The installer method where provide a single .exe or .msi for the user to run and self install everything is not viable at the moment.

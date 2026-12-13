@@ -102,16 +102,13 @@ written to `release/`.
 
 | Platform | Command | Output |
 |----------|---------|--------|
-| Linux | `npm run dist:linux` | AppImage, .deb, .rpm and Flatpak |
+| Linux | `npm run dist:linux` | AppImage |
 | Windows | `npm run dist:windows` | `atomsk-gui-<version>-x64.zip` (no installer) |
 | macOS (Apple silicon) | `npm run dist:mac` | `atomsk-gui-<version>-arm64.zip` + unpacked `.app` |
 
 ```bash
-# All targets into release/
+# Linux AppImage into release/
 npm run dist:linux
-
-# A single Linux target only
-npx tsc && npx electron-builder --linux deb
 
 # Windows zip
 npm run dist:windows
@@ -120,7 +117,8 @@ npm run dist:windows
 npm run dist:mac
 ```
 
-- **Linux:** packages contain only `atomsk-gui`. Atomsk is not bundled (see disclaimer below).
+- **Linux:** the build produces an AppImage containing only `atomsk-gui`; there are no .deb, .rpm
+  or Flatpak packages. Atomsk is not bundled (see disclaimer below).
 - **Windows:** unzip anywhere and double-click `atomsk-gui.exe`. There is no `.exe`/`.msi`
   installer at the moment. Building on Linux works too; setting the exe icon and version info there
   needs Wine.

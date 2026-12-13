@@ -18,6 +18,11 @@ All notable changes to Atomsk GUI are listed here. The project is at version 0.2
   `countAtoms` in `src/command.ts` reads the atom count and the species counts from a temporary XYZ
   file.
 
+### Changed
+
+- **Linux packaging is AppImage only.** The .deb, .rpm and Flatpak targets and their config were
+  removed from `package.json`; `npm run dist:linux` now writes just the AppImage to `release/`.
+
 ### Verification
 
 - `npm test` passes: 19 tests, 18 passed and 1 network test skipped.

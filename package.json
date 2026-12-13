@@ -38,10 +38,7 @@
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb",
-        "rpm",
-        "flatpak"
+        "AppImage"
       ],
       "category": "Education;Science;Physics",
       "maintainer": "Kuina-chan",
@@ -54,47 +51,6 @@
           "Keywords": "atomsk;crystal;lattice;atoms;"
         }
       }
-    },
-    "deb": {
-      "depends": [
-        "libgtk-3-0",
-        "libnotify4",
-        "libnss3",
-        "libxss1",
-        "libxtst6",
-        "xdg-utils",
-        "libatspi2.0-0",
-        "libuuid1",
-        "libsecret-1-0",
-        "tar"
-      ],
-      "fpm": [
-        "linux-build/io.github.kuina_chan.AtomskGui.metainfo.xml=/usr/share/metainfo/io.github.kuina_chan.AtomskGui.metainfo.xml"
-      ]
-    },
-    "rpm": {
-      "depends": [
-        "gtk3",
-        "libnotify",
-        "nss",
-        "libXScrnSaver",
-        "(libXtst or libXtst6)",
-        "xdg-utils",
-        "at-spi2-core",
-        "(libuuid or libuuid1)",
-        "tar"
-      ],
-      "fpm": [
-        "linux-build/io.github.kuina_chan.AtomskGui.metainfo.xml=/usr/share/metainfo/io.github.kuina_chan.AtomskGui.metainfo.xml"
-      ]
-    },
-    "flatpak": {
-      "files": [
-        [
-          "linux-build/io.github.kuina_chan.AtomskGui.metainfo.xml",
-          "/share/metainfo/io.github.kuina_chan.AtomskGui.metainfo.xml"
-        ]
-      ]
     },
     "win": {
       "target": "zip",
