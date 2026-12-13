@@ -197,6 +197,37 @@ export async function verifyAtomsk(program: string): Promise<void> {
   }
 }
 
+/** Atoms a source produces after `options`, read from a temporary XYZ file. */
+export async function countAtoms(
+  program: string, source: Source, options: OptionInvocation[],
+): Promise<{ total: number; species: Record<string, number> }> {
+  if (outputKind(source) !== 'file') throw new Error('Only sources that write one structure can be counted.');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'atomsk-gui-count-'));
+  try {
+    const destination = path.join(directory, 'count.xyz');
+    const { success, log } = await writeStructure(program, source, options, destination);
+    if (!success) throw new Error(log.trim());
+    let text: string;
+    try {
+      text = fs.readFileSync(destination, 'utf8');
+    } catch {
+      throw new Error('Atomsk did not write a structure to count.');
+    }
+    const lines = text.split(/\r?\n/);
+    const total = Number.parseInt((lines[0] ?? '').trim(), 10);
+    if (!Number.isInteger(total) || total <= 0) throw new Error('Atomsk wrote an empty structure.');
+    const species: Record<string, number> = {};
+    for (let index = 0; index < total; index++) {
+      const symbol = (lines[index + 2] ?? '').trim().split(/\s+/)[0];
+      if (!symbol) throw new Error('Atomsk wrote an incomplete XYZ structure.');
+      species[symbol] = (species[symbol] ?? 0) + 1;
+    }
+    return { total, species };
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /** Whether two paths name the same file; Windows paths are case-insensitive. */
 export function samePath(first: string, second: string): boolean {
   const normalize = (file: string) => (process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file));

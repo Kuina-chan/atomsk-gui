@@ -206,6 +206,46 @@ function setDescription(label: HTMLElement, input: HTMLInputElement, text: strin
   input.title = text;
 }
 
+/** Asks which species the quick selection takes its atoms from; `normal` means use a normal option instead. */
+function askQuickSource(formula: string, species: string[]): Promise<{ source?: string; normal?: boolean } | undefined> {
+  return new Promise((resolve) => {
+    const form = element('form', { method: 'dialog' });
+    const choices = species.map((name, index) => element('label', { className: 'dialog-choice' },
+      element('input', { type: 'radio', name: 'quick-source', value: name, checked: index === 0 }),
+      ` ${name}`));
+    const normal = element('input', { type: 'checkbox' });
+    const dialog = element('dialog', { className: 'quick-dialog' }, form);
+    form.append(
+      element('h2', { textContent: 'Quick selection' }),
+      element('p', { textContent: `Target composition: ${formula}` }),
+      element('p', {
+        textContent: 'Which atoms should be selected and replaced? ' +
+          'The quick selection uses -select random; tick the box to use another selection type from the option list instead.',
+      }),
+      ...choices,
+      element('label', { className: 'dialog-choice' }, normal, ' Use a normal option instead'),
+      element('div', { className: 'dialog-actions' },
+        element('button', { textContent: 'Cancel', value: 'cancel' }),
+        element('button', { textContent: 'Apply', value: 'apply', className: 'suggested' })),
+    );
+    const finish = () => {
+      if (!dialog.isConnected) return;
+      const accepted = dialog.returnValue === 'apply';
+      const source = (form.querySelector('input[name="quick-source"]:checked') as HTMLInputElement | null)?.value;
+      dialog.remove();
+      resolve(accepted ? { source: normal.checked ? undefined : source, normal: normal.checked } : undefined);
+    };
+    dialog.addEventListener('close', finish);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+/** `-select random 80 Al` for the quick-selection summary and the beta dialog. */
+function invocationLine(invocation: OptionInvocation): string {
+  return `${invocation.flag} ${invocation.arguments.join(' ')}`.trim();
+}
+
 // ------------------------------------------------------------ parameters
 
 /** One input (with its label) for a lattice, mode or option parameter. */
@@ -313,13 +353,37 @@ const ORIENTATION_PARAMS: Param[] = ['X', 'Y', 'Z'].map((axis) => ({
 
 // ------------------------------------------------------------------- tab
 
+/** Buttons that move an option row earlier or later in the option sequence. */
+interface MoveButtons {
+  up: HTMLButtonElement;
+  down: HTMLButtonElement;
+}
+
 /** One added option: a searchable option dropdown followed by its argument fields. */
-interface OptionRow {
+interface NormalOptionRow extends MoveButtons {
+  kind: 'option';
   container: HTMLElement;
   fields: ParamField[];
   /** Catalog index of the option `fields` were built for. */
   optionIndex?: number;
 }
+
+/**
+ * A quick-selection row: a composition formula that expands into `-select random`/`-substitute`
+ * pairs at the row's position. `plan` is set once the formula has been applied and locked in.
+ */
+interface QuickOptionRow extends MoveButtons {
+  kind: 'quick';
+  container: HTMLElement;
+  formulaInput: HTMLInputElement;
+  applyButton: HTMLButtonElement;
+  editButton: HTMLButtonElement;
+  summary: HTMLElement;
+  warning: HTMLElement;
+  plan?: QuickPlan;
+}
+
+type OptionEntry = NormalOptionRow | QuickOptionRow;
 
 /** An entry of the mode dropdown: Atomsk's documented modes plus the two default sources. */
 interface ModeChoice {
@@ -366,7 +430,15 @@ class Tab {
   private readonly latticeSection: HTMLElement;
   private readonly optionsSection = element('section', {}, element('h2', { textContent: 'Options' }));
   private readonly optionsList = element('div', { className: 'options' });
-  private optionRows: OptionRow[] = [];
+  private entries: OptionEntry[] = [];
+  /** True while a quick selection is applied: the option rows are inert until the user edits it. */
+  private locked = false;
+  private readonly addOptionButton = element('button', {
+    textContent: 'Add option', type: 'button', onclick: () => this.addOptionRow(),
+  });
+  private readonly addQuickButton = element('button', {
+    textContent: 'Add quick selection (beta)', type: 'button', onclick: () => this.addQuickRow(),
+  });
   private readonly saveAsButton: HTMLButtonElement;
   private readonly saveButton: HTMLButtonElement;
   private readonly logDetails = element('details', {}, element('summary', { textContent: 'Log' }));
@@ -381,7 +453,9 @@ class Tab {
     this.editingLabel.hidden = !sourcePath;
     if (sourcePath) this.editingLabel.textContent = `Editing ${sourcePath}`;
 
-    const onChange = () => this.changed();
+    // The source fields are outside the options section, so changing them makes an applied
+    // quick-selection plan stale.
+    const onChange = () => this.sourceChanged();
     const catalog = workspace.catalog;
     this.modeChoices = [CREATE_MODE, NORMAL_MODE, ...catalog.modes];
     const defaultMode = sourcePath ? 1 : 0;
@@ -397,6 +471,7 @@ class Tab {
     const orientBox = element('div', { className: 'params', hidden: true });
     this.orientFields = fillParams(orientBox, ORIENTATION_PARAMS, onChange);
     const latticeDropdown = searchableDropdown(catalog.lattices.map((lattice) => lattice.label), (index) => {
+      this.invalidateQuick();
       const lattice = catalog.lattices[index];
       setDescription(latticeDescription, latticeDropdown.input, lattice.description);
       this.latticeFields = fillParams(latticeParams, lattice.params, onChange);
@@ -407,7 +482,8 @@ class Tab {
     this.latticeSection = element('section', {},
       element('h2', { textContent: 'Crystal lattice' }), latticeDropdown.root, latticeDescription, latticeParams, orientBox);
 
-    this.optionsSection.append(this.optionsList, element('button', { textContent: 'Add option', onclick: () => this.addOptionRow() }));
+    this.optionsSection.append(this.optionsList,
+      element('div', { className: 'option-add' }, this.addOptionButton, this.addQuickButton));
 
     // Same actions as the File menu entries; modes that write no file run instead of save.
     this.saveAsButton = element('button', { textContent: 'Save as…', onclick: () => void this.save(true) });
@@ -432,9 +508,10 @@ class Tab {
 
   /** Builds the arguments of the selected mode and updates what the form shows. */
   private applyMode(index: number): void {
+    this.invalidateQuick();
     this.modeIndex = index;
     const choice = this.modeChoices[index];
-    this.modeFields = fillParams(this.modeParams, choice.args, () => this.changed());
+    this.modeFields = fillParams(this.modeParams, choice.args, () => this.sourceChanged());
     setDescription(this.modeDescription, this.modeDropdown.input, choice.description);
     this.latticeSection.hidden = choice.id !== 'create';
     this.modeParams.hidden = choice.id === 'create' || choice.id === 'normal';
@@ -462,6 +539,12 @@ class Tab {
     this.updateOptionsVisibility();
   }
 
+  /** An input that changes the source structure; a quick-selection plan must then be reapplied. */
+  private sourceChanged(): void {
+    this.invalidateQuick();
+    this.changed();
+  }
+
   /** Switches the dropdown without marking the tab dirty (used after a mode saved its output). */
   private selectMode(id: string): void {
     const index = this.modeChoices.findIndex((choice) => choice.id === id);
@@ -474,27 +557,235 @@ class Tab {
     const catalog = this.workspace.catalog;
     const description = descriptionLabel();
     const argumentsBox = element('div', { className: 'params' });
-    const row: OptionRow = { container: element('div', { className: 'option' }), fields: [] };
+    const up = element('button', { textContent: '↑', title: 'Move this option earlier', type: 'button' });
+    const down = element('button', { textContent: '↓', title: 'Move this option later', type: 'button' });
+    const row: NormalOptionRow = { kind: 'option', container: element('div', { className: 'option' }), fields: [], up, down };
+    up.onclick = () => this.moveEntry(row, -1);
+    down.onclick = () => this.moveEntry(row, 1);
     const dropdown = searchableDropdown(catalog.options.map((option) => `${option.flag} - ${option.label}`), (index) => {
       setDescription(description, dropdown.input, catalog.options[index].description);
       row.fields = fillParams(argumentsBox, catalog.options[index].args, () => this.changed());
       row.optionIndex = index;
       this.changed();
     });
-    const removeButton = element('button', { textContent: '−', title: 'Remove this option', onclick: () => {
-      row.container.remove();
-      this.optionRows = this.optionRows.filter((other) => other !== row);
-      this.changed();
-    } });
-    row.container.append(element('div', { className: 'option-header' }, dropdown.root, removeButton), description, argumentsBox);
+    const removeButton = element('button', { textContent: '−', title: 'Remove this option', type: 'button', onclick: () => this.removeEntry(row) });
+    row.container.append(element('div', { className: 'option-header' }, dropdown.root, up, down, removeButton), description, argumentsBox);
     this.optionsList.append(row.container);
-    this.optionRows.push(row);
+    this.entries.push(row);
+    this.updateButtons();
     this.changed();
     dropdown.input.focus();
   }
 
-  /** Reads the form; throws a message for the user. */
-  private collect(): { source: Source; options: OptionInvocation[] } {
+  /** Adds the composition-formula row; only one quick selection is supported at a time. */
+  private addQuickRow(): void {
+    if (this.entries.some((entry) => entry.kind === 'quick')) return;
+    const formulaInput = element('input', {
+      placeholder: 'Target composition, e.g. Al80Cu20', title: 'Quick selection formula', autocomplete: 'off', spellcheck: false,
+    });
+    const applyButton = element('button', { textContent: 'Apply formula', type: 'button' });
+    const editButton = element('button', { textContent: 'Edit', title: 'Unlock the options and change the formula', type: 'button', hidden: true });
+    const up = element('button', { textContent: '↑', title: 'Move this option earlier', type: 'button' });
+    const down = element('button', { textContent: '↓', title: 'Move this option later', type: 'button' });
+    const summary = element('pre', { className: 'quick-summary', hidden: true });
+    const warning = descriptionLabel();
+    warning.classList.add('warning');
+    const row: QuickOptionRow = {
+      kind: 'quick', container: element('div', { className: 'option quick' }), formulaInput, applyButton, editButton, summary, warning, up, down,
+    };
+    applyButton.onclick = () => void this.applyQuick(row);
+    editButton.onclick = () => this.unlockQuick(row);
+    up.onclick = () => this.moveEntry(row, -1);
+    down.onclick = () => this.moveEntry(row, 1);
+    formulaInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void this.applyQuick(row);
+      }
+    });
+    const removeButton = element('button', { textContent: '−', title: 'Remove the quick selection', type: 'button', onclick: () => this.removeEntry(row) });
+    row.container.append(
+      element('div', { className: 'option-header' }, formulaInput, applyButton, editButton, up, down, removeButton),
+      element('p', {
+        className: 'description',
+        textContent: 'Quick selection (beta): each other species is selected at random and substituted, e.g. Al80Cu20.',
+      }),
+      warning, summary);
+    this.optionsList.append(row.container);
+    this.entries.push(row);
+    this.updateButtons();
+    this.changed();
+    formulaInput.focus();
+  }
+
+  /** Moves an entry one place earlier or later in the options sequence. */
+  private moveEntry(entry: OptionEntry, delta: number): void {
+    if (this.locked) return;
+    const index = this.entries.indexOf(entry);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= this.entries.length) return;
+    this.entries.splice(index, 1);
+    this.entries.splice(target, 0, entry);
+    this.optionsList.replaceChildren(...this.entries.map((other) => other.container));
+    this.updateButtons();
+    this.changed();
+  }
+
+  private removeEntry(entry: OptionEntry): void {
+    if (this.locked) this.setOptionsLocked(false);
+    entry.container.remove();
+    this.entries = this.entries.filter((other) => other !== entry);
+    this.updateButtons();
+    this.changed();
+  }
+
+  /** Disables every option row while a quick selection is applied, keeping it visible. */
+  private setOptionsLocked(locked: boolean): void {
+    this.locked = locked;
+    for (const entry of this.entries) {
+      if (entry.kind === 'option') {
+        entry.container.inert = locked;
+      } else {
+        entry.formulaInput.disabled = locked;
+        entry.applyButton.disabled = locked;
+        entry.editButton.hidden = !locked;
+      }
+    }
+    this.optionsList.classList.toggle('locked', locked);
+    this.updateButtons();
+  }
+
+  private updateButtons(): void {
+    const last = this.entries.length - 1;
+    this.entries.forEach((entry, index) => {
+      entry.up.disabled = this.locked || index === 0;
+      entry.down.disabled = this.locked || index === last;
+    });
+    this.addOptionButton.disabled = this.locked;
+    this.addQuickButton.disabled = this.locked || this.entries.some((entry) => entry.kind === 'quick');
+  }
+
+  /** Drops a plan whose source parameters no longer match, and unlocks the options. */
+  private invalidateQuick(): void {
+    const row = this.entries.find((entry): entry is QuickOptionRow => entry.kind === 'quick');
+    if (!row?.plan) return;
+    row.plan = undefined;
+    row.summary.hidden = true;
+    row.warning.textContent = 'The structure or mode changed; apply the formula again.';
+    row.warning.hidden = false;
+    this.setOptionsLocked(false);
+  }
+
+  private unlockQuick(row: QuickOptionRow): void {
+    row.plan = undefined;
+    row.summary.hidden = true;
+    row.warning.hidden = true;
+    this.setOptionsLocked(false);
+    row.formulaInput.focus();
+    this.changed();
+  }
+
+  /** Runs one quick-selection request at a time; the button stays disabled while it works. */
+  private async applyQuick(row: QuickOptionRow): Promise<void> {
+    if (row.applyButton.disabled) return;
+    row.applyButton.disabled = true;
+    try {
+      await this.buildQuickPlan(row);
+    } catch (error) {
+      row.warning.textContent = errorText(error);
+      row.warning.hidden = false;
+    } finally {
+      if (!row.plan) row.applyButton.disabled = false;
+    }
+  }
+
+  /** Validates the formula, asks what to select, counts the atoms and locks in the plan. */
+  private async buildQuickPlan(row: QuickOptionRow): Promise<void> {
+    const parsed = await api.parseComposition(row.formulaInput.value);
+    if (!parsed.entries) {
+      row.warning.textContent = parsed.error ?? 'Cannot read the composition formula.';
+      row.warning.hidden = false;
+      return;
+    }
+    const entries = parsed.entries;
+    const species = [...entries].sort((first, second) => second.percent - first.percent).map((entry) => entry.species);
+    const choice = await askQuickSource(row.formulaInput.value.trim(), species);
+    if (!choice) return;
+    if (choice.normal) {
+      this.removeEntry(row);
+      this.addOptionRow();
+      return;
+    }
+    if (!choice.source) return;
+
+    let source: Source;
+    let preceding: OptionInvocation[];
+    try {
+      source = this.collectSource();
+      preceding = this.collectEntries(this.entries.slice(0, this.entries.indexOf(row)));
+    } catch (error) {
+      row.warning.textContent = errorText(error);
+      row.warning.hidden = false;
+      return;
+    }
+    const duplicated = preceding.some((option) =>
+      option.flag === '-duplicate' && option.arguments.some((value) => Number(value) > 1));
+    if (!duplicated && !await api.confirm(
+      'No -duplicate before the quick selection',
+      'No preceding -duplicate enlarges the cell, so a partial percentage is rounded to whole atoms. ' +
+      'A -select random + -substitute pair can then replace far more atoms than the formula asks for, ' +
+      'and the result can differ a lot from the target composition.\n\nContinue anyway?',
+      'Continue')) return;
+
+    let totalAtoms: number | undefined;
+    let initialSpecies: Record<string, number> | undefined;
+    let countLog = '';
+    try {
+      const result = await api.countAtoms({ source, options: preceding });
+      totalAtoms = result.count;
+      initialSpecies = result.species;
+      countLog = result.log;
+    } catch (error) {
+      countLog = errorText(error);
+    }
+    const planned = await api.planQuickSelection(entries, choice.source, totalAtoms, initialSpecies);
+    if (!planned.plan) {
+      row.warning.textContent = planned.error ?? 'Cannot build the quick selection.';
+      row.warning.hidden = false;
+      return;
+    }
+    const plan = planned.plan;
+    row.plan = plan;
+    const lines: string[] = [];
+    if (plan.totalAtoms !== undefined) {
+      lines.push(`${plan.totalAtoms} atoms before the substitutions (after -duplicate and the other preceding options).`);
+      if (initialSpecies) {
+        const present = Object.entries(initialSpecies).filter(([, count]) => count > 0)
+          .map(([species, count]) => `${species} ${count}`).join(', ');
+        if (present !== '') lines.push(`Before: ${present}.`);
+      }
+    } else {
+      lines.push(`The atom count is unavailable${countLog ? ` (${countLog})` : ''}. ` +
+        'Using percentages instead, assuming the selected species fills the structure.');
+    }
+    plan.steps.forEach((step, index) => {
+      lines.push(step.count === undefined
+        ? `${index + 1}. Select ${Number(step.percent.toFixed(6))}% of the ${plan.source} atoms at random and substitute them with ${step.target}.`
+        : `${index + 1}. Select ${step.count} ${plan.source} atoms at random and substitute them with ${step.target}.`);
+    });
+    lines.push('', ...plan.options.map(invocationLine));
+    row.summary.textContent = lines.join('\n');
+    row.summary.hidden = false;
+    row.warning.textContent = duplicated ? '' :
+      'No preceding -duplicate enlarges the cell: rounding can replace far more atoms than the formula asks. ' +
+      'Add or move a -duplicate row before this one with the ↑/↓ buttons and apply the formula again.';
+    row.warning.hidden = duplicated;
+    this.setOptionsLocked(true);
+    this.changed();
+  }
+
+  /** Reads the current mode/lattice; throws a message for the user. */
+  private collectSource(): Source {
     const choice = this.modeChoices[this.modeIndex];
     let source: Source;
     if (choice.id === 'create') {
@@ -537,14 +828,43 @@ class Tab {
       }
       source = { kind: 'mode', mode: choice.id, values };
     }
-    const options = this.optionRows.map((row) => {
-      if (row.optionIndex === undefined) throw new Error('Choose an option for every added option, or remove it.');
-      const option = this.workspace.catalog.options[row.optionIndex];
-      const missing = row.fields.find((field) => !isFilled(field));
+    return source;
+  }
+
+  /** Expands a sequence of option rows, including the options a quick selection generates. */
+  private collectEntries(entries: OptionEntry[]): OptionInvocation[] {
+    const options: OptionInvocation[] = [];
+    for (const entry of entries) {
+      if (entry.kind === 'quick') {
+        if (!entry.plan) throw new Error('Apply the quick-selection formula, or remove the row.');
+        options.push(...entry.plan.options);
+        continue;
+      }
+      if (entry.optionIndex === undefined) throw new Error('Choose an option for every added option, or remove it.');
+      const option = this.workspace.catalog.options[entry.optionIndex];
+      const missing = entry.fields.find((field) => !isFilled(field));
       if (missing) throw new Error(`Option ${option.flag}: fill in "${missing.param.label}".`);
-      return { flag: option.flag, arguments: row.fields.map((field) => field.value()) };
-    });
-    return { source, options };
+      options.push({ flag: option.flag, arguments: entry.fields.map((field) => field.value()) });
+    }
+    return options;
+  }
+
+  /** Reads the form; throws a message for the user. */
+  private collect(): { source: Source; options: OptionInvocation[] } {
+    return { source: this.collectSource(), options: this.collectEntries(this.entries) };
+  }
+
+  /** The quick-selection plan that the next save will expand, when there is one. */
+  private quickPlan(): QuickPlan | undefined {
+    return this.entries.find((entry): entry is QuickOptionRow => entry.kind === 'quick' && entry.plan !== undefined)?.plan;
+  }
+
+  /** Removes every option row, used after saving consumes the options. */
+  private clearOptions(): void {
+    this.setOptionsLocked(false);
+    for (const entry of this.entries) entry.container.remove();
+    this.entries = [];
+    this.updateButtons();
   }
 
   private appendLog(text: string): void {
@@ -561,6 +881,17 @@ class Tab {
       collected = this.collect();
     } catch (error) {
       return api.showError('Cannot save yet', errorText(error));
+    }
+    const quick = this.quickPlan();
+    if (quick) {
+      const commands = quick.options.map(invocationLine).join('\n');
+      const accepted = await api.confirm(
+        'Quick selection is still in beta',
+        `Atomsk will run these options:\n\n${commands}\n\n` +
+        'Check the resulting structure carefully. If the composition is wrong or something else goes wrong, ' +
+        'please report it to the developer at https://github.com/Kuina-chan/atomsk-gui/issues.',
+        'Run atomsk');
+      if (!accepted) return;
     }
     this.page.inert = true;
     let result;
@@ -603,14 +934,12 @@ class Tab {
     this.title.textContent = fileName(result.savedTo);
     if (collected.source.kind === 'file') {
       // The options are now part of the file; applying them again would double them.
-      this.optionRows.forEach((row) => row.container.remove());
-      this.optionRows = [];
+      this.clearOptions();
       this.editingLabel.textContent = `Editing ${result.savedTo}`;
       this.sourcePath = result.savedTo;
     } else if (collected.source.kind === 'mode') {
       // The mode produced a new structure: continue editing it in normal mode.
-      this.optionRows.forEach((row) => row.container.remove());
-      this.optionRows = [];
+      this.clearOptions();
       this.sourcePath = result.savedTo;
       this.savedPath = undefined;
       this.editingLabel.hidden = false;

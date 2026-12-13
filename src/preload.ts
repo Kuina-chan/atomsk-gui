@@ -7,6 +7,10 @@ const api: AtomskApi = {
   initialFiles: () => ipcRenderer.invoke('initial-files'),
   pickFiles: (multiple) => ipcRenderer.invoke('pick-files', multiple),
   save: (request) => ipcRenderer.invoke('save', request),
+  countAtoms: (request) => ipcRenderer.invoke('count-atoms', request),
+  parseComposition: (text) => ipcRenderer.invoke('parse-composition', text),
+  planQuickSelection: (entries, source, totalAtoms, initial) =>
+    ipcRenderer.invoke('plan-quick-selection', entries, source, totalAtoms, initial),
   showError: (message, detail) => ipcRenderer.invoke('show-error', message, detail),
   confirm: (message, detail, acceptLabel) => ipcRenderer.invoke('confirm', message, detail, acceptLabel),
   setDirty: (dirty) => ipcRenderer.send('set-dirty', dirty),

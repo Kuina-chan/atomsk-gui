@@ -45,6 +45,12 @@ Contain the standard commands:
 ## About the dropdown selection
 The dropdown need to contain all of the options and argument that available and the box itself need to act as a search box, which in turn narrow down the options available to select. The suggestion list must scroll (mouse wheel, trackpad and keyboard) when it is taller than its popup.
 
+## About re-ordering options
+Every added option row has `↑` and `↓` buttons that move it one place earlier or later. The rows are kept in a single ordered list, because Atomsk applies options in command-line order; moving an option changes the command that is built.
+
+## About quick selection (beta)
+The options section can add one quick-selection row. It accepts a composition formula made of `<species><decimal percentage>` pairs, e.g. `Al80Cu20` or `Fe50Ni30Cr20`, and every character must belong to a pair so no species is silently dropped. After parsing, the GUI asks which species the atoms are taken from (or whether to use a normal option instead), counts the atoms produced by the source and the options placed before the row (so `-duplicate` is taken into account), and turns the formula into `-select random <N> <source>` + `-substitute <source> <species>` pairs. Without a preceding `-duplicate` it warns that rounding in a small cell can change the composition a lot. Applying the formula locks the options but keeps them visible and shows the generated commands; `Edit` unlocks them and invalidates the plan. Before running Atomsk, a confirmation dialog warns that quick selection is still in beta and points bug reports at the project issue tracker (https://github.com/Kuina-chan/atomsk-gui/issues).
+
 ## About the Linux build
 Linux build uses Electron for the user interface. Linux build will provide via either flatpak, AppImage, .rpm package and .deb package (`npm run dist:linux`)
 
@@ -59,3 +65,6 @@ All of the atomsk documentation is available at the entry point `https://atomsk.
 
 ## Agent control (MCP)
 `atomsk-gui --mcp` runs a Model Context Protocol server over stdio (newline-delimited JSON-RPC) with no window: it reruns itself as plain Node (`ELECTRON_RUN_AS_NODE`), so it also works without a display, and AI agents can drive atomsk through the same catalog and argument building as the GUI. Tools: `list_lattices`, `list_options` (optional `query` filter), `list_formats`, `list_modes`, `create_structure` (lattice, params, optional orient/options, output), `transform_file` (input, optional options, output; converting a format is a transform with no options and a different output extension) and `run_mode` (mode, named `args`, optional options, output; `files`/`list` arguments are arrays of paths). Calls are validated against the catalog, and an existing output file is never overwritten unless `overwrite` is true; for `prefix`/`numbered` modes the check also covers the generated snapshot files. Register it with `claude mcp add atomsk -- atomsk-gui --mcp`.
+
+## During actions, writing codes or debugging
+Temporary files only allow to be placed inside the source code directory (under ./tmp). Never write outside of the source code directory.

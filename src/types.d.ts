@@ -81,6 +81,51 @@ interface SaveRequest {
   knownPath?: string;
 }
 
+interface CountAtomsRequest {
+  source: Source;
+  /** Options applied before the quick selection, e.g. `-duplicate`. */
+  options: OptionInvocation[];
+}
+
+/** `count` is missing when atomsk could not be run or the structure could not be read. */
+interface CountAtomsResult {
+  count?: number;
+  /** Number of atoms per species in the counted structure. */
+  species?: Record<string, number>;
+  log: string;
+}
+
+/** One `<species><percentage>` pair of a quick-selection formula. */
+interface CompositionEntry {
+  species: string;
+  percent: number;
+}
+
+interface QuickStep {
+  target: string;
+  percent: number;
+  count?: number;
+}
+
+/** The atomsk options a quick selection adds, plus what its summary needs. */
+interface QuickPlan {
+  source: string;
+  totalAtoms?: number;
+  steps: QuickStep[];
+  options: OptionInvocation[];
+}
+
+/** The preload bridge returns parse/plan errors instead of throwing across the context bridge. */
+interface CompositionParseResult {
+  entries?: CompositionEntry[];
+  error?: string;
+}
+
+interface QuickPlanResult {
+  plan?: QuickPlan;
+  error?: string;
+}
+
 /** `savedTo` is missing when atomsk failed; the main process has already shown the error. */
 interface SaveResult {
   log: string;
@@ -100,6 +145,14 @@ interface AtomskApi {
   pickFiles(multiple: boolean): Promise<string[]>;
   /** Resolves to undefined when the user cancelled. */
   save(request: SaveRequest): Promise<SaveResult | undefined>;
+  /** Atom count of a source plus the options before a quick selection; no dialog on failure. */
+  countAtoms(request: CountAtomsRequest): Promise<CountAtomsResult>;
+  /** Parses a quick-selection formula; `error` is set when it is invalid. */
+  parseComposition(text: string): Promise<CompositionParseResult>;
+  /** Turns a parsed formula into `-select`/`-substitute` options; `error` is set when it cannot. */
+  planQuickSelection(
+    entries: CompositionEntry[], source: string, totalAtoms?: number, initial?: Record<string, number>,
+  ): Promise<QuickPlanResult>;
   showError(message: string, detail: string): Promise<void>;
   confirm(message: string, detail: string, acceptLabel: string): Promise<boolean>;
   setDirty(dirty: boolean): void;

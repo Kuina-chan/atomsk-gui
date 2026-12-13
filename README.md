@@ -28,6 +28,15 @@ Atomsk GUI lets you work with atomic structures without using the command line d
   (file fields have a Browse button; list fields take one path per line), and the options section
   unlocks once the required fields are filled. `Create from lattice` and `Normal (convert or modify)`
   stay at the top of the dropdown for lattice creation and plain conversion.
+- **Reorder the added options** with the `↑` and `↓` buttons on each row. Atomsk applies options in
+  command-line order, so the row order is exactly the order sent to Atomsk.
+- **Quick selection (beta).** Add a formula such as `Al80Cu20` or `Fe50Ni30Cr20` in the options
+  section. The GUI asks which species the atoms are taken from, counts the atoms after the options
+  placed before the formula (including `-duplicate`), and expands the formula into
+  `-select random <N> <species>` + `-substitute <species> <new species>` pairs. If no `-duplicate`
+  precedes the formula it warns that the small cell can only approximate the composition. The
+  options are locked (still visible) while the quick selection is applied; `Edit` unlocks them.
+  Before Atomsk runs, a dialog warns that quick selection is in beta and asks for confirmation.
 - **Save** a structure back to its file, or **Save as…** to a new path or format (this is also how
   you convert between formats).
 - The main screen offers `Save` and `Save as…` buttons, equivalent to the File menu entries

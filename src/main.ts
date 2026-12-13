@@ -9,6 +9,7 @@ import { catalog } from './catalog';
 import * as command from './command';
 import { errorMessage } from './command';
 import * as install from './install';
+import { parseComposition, planQuickSelection } from './quick-select';
 
 const ATOMSK_URL = 'https://atomsk.univ-lille.fr/';
 const ATOMSK_GUI_URL = 'https://github.com/Kuina-chan/atomsk-gui';
@@ -296,6 +297,39 @@ function startGui(): void {
     return files;
   });
   ipcMain.handle('save', (_event, request: SaveRequest) => save(request));
+  // The renderer is sandboxed and preload cannot require local modules, so the pure quick-selection
+  // helpers run in the main process and return their validation errors as data.
+  ipcMain.handle('parse-composition', (_event, text: string): CompositionParseResult => {
+    try {
+      return { entries: parseComposition(text) };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  });
+  ipcMain.handle('plan-quick-selection', (
+    _event, entries: CompositionEntry[], source: string, totalAtoms?: number, initial?: Record<string, number>,
+  ): QuickPlanResult => {
+    try {
+      return { plan: planQuickSelection(entries, source, totalAtoms ?? undefined, initial ?? undefined) };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  });
+  // Used by the quick selection to turn percentages into exact atom counts. No dialog: if atomsk
+  // or the structure cannot be read, the renderer falls back to percentage-based selections.
+  ipcMain.handle('count-atoms', async (_event, request: CountAtomsRequest): Promise<CountAtomsResult> => {
+    const program = command.locateAtomsk();
+    if (!program) return { log: 'atomsk was not found, so the atom count is unknown.' };
+    window.webContents.send('busy', 'Counting the atoms for the quick selection…');
+    try {
+      const counted = await command.countAtoms(program, request.source, request.options);
+      return { count: counted.total, species: counted.species, log: '' };
+    } catch (error) {
+      return { log: errorMessage(error) };
+    } finally {
+      window.webContents.send('busy', null);
+    }
+  });
   ipcMain.handle('pick-files', async (_event, multiple: boolean) => {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, {
       title: 'Choose a structure file',

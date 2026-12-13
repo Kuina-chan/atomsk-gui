@@ -6,9 +6,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 
-import { buildArguments, executableName, resolveAtomsk, verifyAtomsk, writeStructure } from './command';
+import { buildArguments, countAtoms, executableName, resolveAtomsk, verifyAtomsk, writeStructure } from './command';
 import { downloadAndInstall, findFile, pickArchiveUrl, resolveArchiveUrl } from './install';
 import { handleRequest } from './mcp';
+import { parseComposition, planQuickSelection } from './quick-select';
 
 const temporaryDirectory = () => fs.mkdtempSync(path.join(os.tmpdir(), 'atomsk-gui-test-'));
 
@@ -139,6 +140,91 @@ test('modes write a file, a prefix, a folder and a list file', { skip: process.p
   assert.equal(result.success, false);
   assert.match(result.log, /extension Atomsk can write/);
   fs.rmSync(root, { recursive: true });
+});
+
+test('parses composition formulas without dropping species', () => {
+  assert.deepEqual(parseComposition('Al80Cu20'), [{ species: 'Al', percent: 80 }, { species: 'Cu', percent: 20 }]);
+  assert.deepEqual(parseComposition('Fe50Ni30.5Cr19.5'), [
+    { species: 'Fe', percent: 50 }, { species: 'Ni', percent: 30.5 }, { species: 'Cr', percent: 19.5 },
+  ]);
+  assert.throws(() => parseComposition('Al80Cu'), /Cannot read "Cu"/);
+  assert.throws(() => parseComposition('Al80Cu20X'), /Cannot read "X"/);
+  assert.throws(() => parseComposition('Al80Al20'), /more than once/);
+  assert.throws(() => parseComposition('Al80Cu10'), /add up to 90/);
+  assert.throws(() => parseComposition('Al100'), /at least two species/);
+  assert.throws(() => parseComposition('Al80Cu0'), /greater than 0/);
+});
+
+test('quick selection uses exact counts, or percentages without a count', () => {
+  const entries = parseComposition('Al80Cu20');
+  assert.deepEqual(planQuickSelection(entries, 'Al', 500), {
+    source: 'Al',
+    totalAtoms: 500,
+    steps: [{ target: 'Cu', percent: 20, count: 100 }],
+    options: [
+      { flag: '-select', arguments: ['random', '100', 'Al'] },
+      { flag: '-substitute', arguments: ['Al', 'Cu'] },
+    ],
+  });
+  assert.deepEqual(planQuickSelection(parseComposition('Al80Cu20'), 'Al').options, [
+    { flag: '-select', arguments: ['random', '20%', 'Al'] },
+    { flag: '-substitute', arguments: ['Al', 'Cu'] },
+  ]);
+  assert.deepEqual(planQuickSelection(parseComposition('Fe50Ni30Cr20'), 'Fe').options, [
+    { flag: '-select', arguments: ['random', '30%', 'Fe'] },
+    { flag: '-substitute', arguments: ['Fe', 'Ni'] },
+    { flag: '-select', arguments: ['random', '28.571429%', 'Fe'] },
+    { flag: '-substitute', arguments: ['Fe', 'Cr'] },
+  ]);
+
+  // Four atoms cannot hold 80/20 exactly: the closest whole counts are 3 Al + 1 Cu.
+  assert.deepEqual(planQuickSelection(parseComposition('Al80Cu20'), 'Al', 4).steps, [
+    { target: 'Cu', percent: 20, count: 1 },
+  ]);
+
+  const highEntropy = planQuickSelection(parseComposition('Fe50Ni30Cr20'), 'Fe', 500);
+  assert.deepEqual(highEntropy.steps, [
+    { target: 'Ni', percent: 30, count: 150 },
+    { target: 'Cr', percent: 20, count: 100 },
+  ]);
+  assert.deepEqual(highEntropy.options, [
+    { flag: '-select', arguments: ['random', '150', 'Fe'] },
+    { flag: '-substitute', arguments: ['Fe', 'Ni'] },
+    { flag: '-select', arguments: ['random', '100', 'Fe'] },
+    { flag: '-substitute', arguments: ['Fe', 'Cr'] },
+  ]);
+});
+
+test('quick selection refuses compositions that do not fit the atom count', () => {
+  assert.throws(() => planQuickSelection(parseComposition('Al80Cu20'), 'Al', 2), /too few/);
+  assert.throws(() => planQuickSelection(parseComposition('Al80Cu20'), 'Ni', 500), /not part of the composition/);
+  assert.throws(() => planQuickSelection([{ species: 'Al', percent: 100 }], 'Al', 500), /at least one species other/);
+});
+
+test('counts the atoms atomsk writes', { skip: process.platform === 'win32' }, async () => {
+  const root = temporaryDirectory();
+  const program = path.join(root, 'atomsk');
+  fs.writeFileSync(program,
+    '#!/bin/sh\nfor argument; do output=$previous; previous=$argument; done\n' +
+    'printf "12\\ncomment\\n" > "$output"\ni=0\nwhile [ $i -lt 12 ]; do echo "Al 0 0 0"; i=$((i+1)); done >> "$output"\n',
+    { mode: 0o755 });
+  const source: Source = { kind: 'create', lattice: 'fcc', parameters: ['4.05', 'Al'], orientation: [] };
+  assert.deepEqual(
+    await countAtoms(program, source, [{ flag: '-duplicate', arguments: ['2', '2', '2'] }]),
+    { total: 12, species: { Al: 12 } },
+  );
+  fs.rmSync(root, { recursive: true });
+});
+
+test('quick selection accounts for species already in the structure', () => {
+  // AlNi3: choosing Ni as the source can reach Al50Ni50; choosing Al would leave too many Ni.
+  const entries = parseComposition('Al50Ni50');
+  assert.deepEqual(planQuickSelection(entries, 'Ni', 4, { Al: 1, Ni: 3 }).steps, [
+    { target: 'Al', percent: 50, count: 1 },
+  ]);
+  assert.throws(() => planQuickSelection(entries, 'Al', 4, { Al: 1, Ni: 3 }), /more than the formula/);
+  assert.throws(() => planQuickSelection(entries, 'Ni', 4, { Al: 1, Ni: 2, Cu: 1 }), /contains Cu/);
+  assert.throws(() => planQuickSelection(entries, 'Al', 4, { Al: 2, Ni: 2 }), /already has the requested/);
 });
 
 test('picks archive from download page', () => {

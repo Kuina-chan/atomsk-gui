@@ -62,8 +62,22 @@
     .dropdown-option:not(.empty):hover { background: color-mix(in srgb, var(--accent) 20%, Canvas); }
     .dropdown-option:not(.empty).highlighted { background: var(--accent); color: white; }
     .dropdown-option.empty { color: var(--dim); font-style: italic; cursor: default; }
-    .option-header { display: flex; gap: 8px; }
-    .option-header > .dropdown { flex: 1; }
+    .option-header { display: flex; flex-wrap: wrap; gap: 8px; }
+    .option-header > .dropdown, .option-header > input { flex: 1; min-width: 0; }
+    .option-add { display: flex; flex-wrap: wrap; gap: 8px; }
+    /* A quick selection locks the option rows but keeps them readable. */
+    .option[inert], .options.locked .option { opacity: 0.65; }
+    .warning { color: color-mix(in srgb, #b35900 80%, CanvasText); }
+    .quick-summary {
+      margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere;
+      background: color-mix(in srgb, Canvas, CanvasText 7%); border-radius: 6px;
+    }
+    .quick-dialog { max-width: min(560px, 90vw); }
+    .quick-dialog form { display: flex; flex-direction: column; gap: 8px; }
+    .quick-dialog h2 { font-size: 1.1em; margin: 0; }
+    .quick-dialog p { margin: 0; }
+    .dialog-choice { display: block; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
     input, button { font: inherit; padding: 4px 8px; }
     button { white-space: nowrap; }
     section > button { align-self: flex-start; }
@@ -77,6 +91,11 @@
       /* Mixing toward the text color darkens the log in light themes and lightens it in dark ones. */
       background: color-mix(in srgb, Canvas, CanvasText 7%);
     }
+    dialog {
+      background: Canvas; color: CanvasText; border: 1px solid var(--border); border-radius: 8px;
+      box-shadow: 0 10px 30px color-mix(in srgb, CanvasText 30%, transparent);
+    }
+    dialog::backdrop { background: color-mix(in srgb, CanvasText 35%, transparent); }
     dialog p { margin: 8px 16px; }
   </style>
 </head>
