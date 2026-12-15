@@ -431,7 +431,7 @@ class Tab {
   private readonly optionsSection = element('section', {}, element('h2', { textContent: 'Options' }));
   private readonly optionsList = element('div', { className: 'options' });
   private entries: OptionEntry[] = [];
-  /** True while a quick selection is applied: the option rows are inert until the user edits it. */
+  /** True while a quick selection is applied: only that row is locked until the user edits it. */
   private locked = false;
   private readonly addOptionButton = element('button', {
     textContent: 'Add option', type: 'button', onclick: () => this.addOptionRow(),
@@ -620,7 +620,7 @@ class Tab {
 
   /** Moves an entry one place earlier or later in the options sequence. */
   private moveEntry(entry: OptionEntry, delta: number): void {
-    if (this.locked) return;
+    if (this.locked && entry.kind === 'quick') return;
     const index = this.entries.indexOf(entry);
     const target = index + delta;
     if (index < 0 || target < 0 || target >= this.entries.length) return;
@@ -632,37 +632,34 @@ class Tab {
   }
 
   private removeEntry(entry: OptionEntry): void {
-    if (this.locked) this.setOptionsLocked(false);
+    if (this.locked && entry.kind === 'quick') this.setOptionsLocked(false);
     entry.container.remove();
     this.entries = this.entries.filter((other) => other !== entry);
     this.updateButtons();
     this.changed();
   }
 
-  /** Disables every option row while a quick selection is applied, keeping it visible. */
+  /** Locks only the quick-selection row while its plan is applied; other options stay editable. */
   private setOptionsLocked(locked: boolean): void {
     this.locked = locked;
     for (const entry of this.entries) {
-      if (entry.kind === 'option') {
-        entry.container.inert = locked;
-      } else {
-        entry.formulaInput.disabled = locked;
-        entry.applyButton.disabled = locked;
-        entry.editButton.hidden = !locked;
-      }
+      if (entry.kind !== 'quick') continue;
+      entry.container.classList.toggle('locked', locked);
+      entry.formulaInput.disabled = locked;
+      entry.applyButton.disabled = locked;
+      entry.editButton.hidden = !locked;
     }
-    this.optionsList.classList.toggle('locked', locked);
     this.updateButtons();
   }
 
   private updateButtons(): void {
     const last = this.entries.length - 1;
     this.entries.forEach((entry, index) => {
-      entry.up.disabled = this.locked || index === 0;
-      entry.down.disabled = this.locked || index === last;
+      const locked = this.locked && entry.kind === 'quick';
+      entry.up.disabled = locked || index === 0;
+      entry.down.disabled = locked || index === last;
     });
-    this.addOptionButton.disabled = this.locked;
-    this.addQuickButton.disabled = this.locked || this.entries.some((entry) => entry.kind === 'quick');
+    this.addQuickButton.disabled = this.entries.some((entry) => entry.kind === 'quick');
   }
 
   /** Drops a plan whose source parameters no longer match, and unlocks the options. */

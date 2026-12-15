@@ -19,6 +19,8 @@ let anyDirty = false;
 /** Files waiting for the renderer; undefined once it is ready for them. */
 let pendingFiles: string[] | undefined = [];
 let installing: Promise<string> | undefined;
+/** Directory of the last opened or saved file, used as the starting point of save dialogs. */
+let lastDirectory: string | undefined;
 
 // ---------------------------------------------------------------- dialogs
 
@@ -146,6 +148,7 @@ async function save({ source, options, knownPath }: SaveRequest): Promise<SaveRe
   if (!destination && output === 'folder') {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, {
       title: 'Choose the output folder', properties: ['openDirectory', 'createDirectory'],
+      ...(lastDirectory ? { defaultPath: lastDirectory } : {}),
     });
     if (canceled || filePaths.length === 0) return undefined;
     destination = filePaths[0];
@@ -154,6 +157,7 @@ async function save({ source, options, knownPath }: SaveRequest): Promise<SaveRe
     const { canceled, filePath } = await dialog.showSaveDialog(window, {
       title: output === 'prefix' || output === 'numbered' ? 'Choose the output name; snapshots get a number' : 'Save structure as',
       filters: fileFilters(false, mode?.outputExtension),
+      ...(lastDirectory ? { defaultPath: lastDirectory } : {}),
     });
     if (canceled || !filePath) return undefined;
     destination = filePath;
@@ -164,7 +168,11 @@ async function save({ source, options, knownPath }: SaveRequest): Promise<SaveRe
   if (!program) return undefined;
 
   const { success, log } = await command.writeStructure(program, source, options, destination);
-  if (success) return { log, savedTo: output === 'none' ? undefined : destination, output };
+  if (success) {
+    if (output === 'folder') lastDirectory = destination;
+    else if (output !== 'none') lastDirectory = path.dirname(destination);
+    return { log, savedTo: output === 'none' ? undefined : destination, output };
+  }
   // Not awaited: the renderer shows the log while the dialog is open.
   void showError('Atomsk failed', lastLines(log), log);
   return { log, output };
@@ -189,6 +197,7 @@ function filesFromArguments(args: string[], workingDirectory: string): string[] 
 
 /** Opens a tab for `file`; held back until the renderer has asked for its first files. */
 function deliverFile(file: string): void {
+  lastDirectory = path.dirname(file);
   if (pendingFiles) pendingFiles.push(file);
   else window.webContents.send('open-file', file);
 }
@@ -287,6 +296,7 @@ function startGui(): void {
     window.focus();
   });
   pendingFiles = filesFromArguments(process.argv.slice(1), process.cwd());
+  pendingFiles.forEach((file) => { lastDirectory = path.dirname(file); });
   nativeTheme.themeSource = command.loadTheme();
 
   ipcMain.handle('catalog', () => catalog);

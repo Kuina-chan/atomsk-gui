@@ -13,15 +13,24 @@ All notable changes to Atomsk GUI are listed here. The project is at version 0.2
   `<species><percentage>` pair, so a misspelled or missing species is reported instead of dropped.
   The GUI asks which species the atoms are taken from (or offers a normal option instead), counts
   the atoms after the preceding options (so `-duplicate` is included), warns when there is no
-  preceding `-duplicate`, locks the option rows while showing the generated commands, and shows a
-  beta confirmation before Atomsk runs. `src/quick-select.ts` holds the parser and plan builder;
-  `countAtoms` in `src/command.ts` reads the atom count and the species counts from a temporary XYZ
-  file.
+  preceding `-duplicate`, locks only the quick-selection row while showing the generated commands,
+  and shows a beta confirmation before Atomsk runs. `src/quick-select.ts` holds the parser and plan
+  builder; `countAtoms` in `src/command.ts` reads the atom count and the species counts from a
+  temporary XYZ file.
 
 ### Changed
 
 - **Linux packaging is AppImage only.** The .deb, .rpm and Flatpak targets and their config were
   removed from `package.json`; `npm run dist:linux` now writes just the AppImage to `release/`.
+
+### Fixed
+
+- A quick selection now locks only its own row; the other options and the Add option button stay
+  usable while it is applied.
+- The directory of an opened file is remembered and used for the next save dialog (including after
+  saving to a new location).
+- Input fields and the rest of the layout resize with the window again, including when the window
+  grows past the old 900px cap.
 
 ### Verification
 

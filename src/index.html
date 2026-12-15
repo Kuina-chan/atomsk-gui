@@ -15,35 +15,39 @@
     }
     [hidden] { display: none !important; }
     * { box-sizing: border-box; }
-    body { margin: 0; background: Canvas; color: CanvasText; display: flex; flex-direction: column; height: 100vh; }
-    #tabs { display: flex; gap: 2px; padding: 4px 4px 0; border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
+    html, body { width: 100%; height: 100%; }
+    body { margin: 0; background: Canvas; color: CanvasText; display: flex; flex-direction: column; width: 100%; height: 100vh; overflow: hidden; }
+    #tabs { display: flex; gap: 2px; padding: 4px 4px 0; border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; min-width: 0; max-width: 100%; }
     /* Tabs keep their width; the strip scrolls instead of squashing them. */
     .tab { display: flex; align-items: center; gap: 6px; padding: 6px 4px 6px 12px; border-radius: 6px 6px 0 0; cursor: default; white-space: nowrap; flex: 0 0 auto; }
     .tab.current { box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
     .tab .close { border: none; background: none; padding: 0 6px; font-size: 16px; }
     /* min-height lets the page area shrink and scroll when the window gets shorter. */
-    #pages { flex: 1; min-height: 0; overflow: auto; }
+    #pages { flex: 1; width: 100%; min-width: 0; min-height: 0; overflow: auto; }
     .page[inert] { opacity: 0.6; cursor: progress; }
-    /* Fills the window up to a readable width, then stays centred instead of hugging the left edge. */
-    .page { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 900px; margin: 0 auto; padding: 12px; }
-    section { display: flex; flex-direction: column; gap: 6px; }
+    /* Everything fills the window and shrinks with it; no fixed max width holds fields back when growing. */
+    .page { display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; padding: 12px; }
+    section { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
     h2 { font-size: 1em; margin: 0; }
-    .editing { margin: 0; user-select: text; }
-    .description { margin: 0; color: var(--dim); }
-    .params, .options { display: flex; flex-direction: column; gap: 6px; }
+    .editing { margin: 0; user-select: text; overflow-wrap: anywhere; }
+    .description { margin: 0; color: var(--dim); overflow-wrap: anywhere; }
+    .params, .options { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
     .options { gap: 12px; }
-    .param { display: flex; align-items: center; gap: 8px; }
-    .param > span:first-child { flex: 0 0 22ch; }
-    .param > input, .param > textarea, .param > .dropdown, .dropdown > input { flex: 1; min-width: 0; }
+    .option { min-width: 0; max-width: 100%; }
+    .param { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+    .param > span:first-child { flex: 0 0 22ch; max-width: 100%; }
+    .param > input, .param > textarea, .param > .dropdown, .dropdown > input,
+    .option-header > .dropdown, .option-header > input {
+      flex: 1 1 12rem; min-width: 0; width: 100%; max-width: 100%;
+    }
     .param > textarea { font: inherit; padding: 4px 8px; resize: vertical; }
     /* Pick buttons keep their label; the field next to them takes the remaining width. */
-    .param > button { flex: 0 0 auto; }
+    .param > button { flex: 0 0 auto; max-width: 100%; }
     /* Narrow windows: put the label above its field so the field keeps a usable width. */
     @media (max-width: 560px) {
-      .param { flex-wrap: wrap; }
       .param > span:first-child { flex: 1 1 100%; }
     }
-    .dropdown { display: flex; position: relative; }
+    .dropdown { display: flex; position: relative; min-width: 0; max-width: 100%; }
     .dropdown.open { z-index: 10; }
     .dropdown-list {
       position: absolute; top: calc(100% + 2px); right: 0; left: 0; z-index: 10;
@@ -62,41 +66,45 @@
     .dropdown-option:not(.empty):hover { background: color-mix(in srgb, var(--accent) 20%, Canvas); }
     .dropdown-option:not(.empty).highlighted { background: var(--accent); color: white; }
     .dropdown-option.empty { color: var(--dim); font-style: italic; cursor: default; }
-    .option-header { display: flex; flex-wrap: wrap; gap: 8px; }
-    .option-header > .dropdown, .option-header > input { flex: 1; min-width: 0; }
-    .option-add { display: flex; flex-wrap: wrap; gap: 8px; }
-    /* A quick selection locks the option rows but keeps them readable. */
-    .option[inert], .options.locked .option { opacity: 0.65; }
-    .warning { color: color-mix(in srgb, #b35900 80%, CanvasText); }
+    .option-header { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+    .option-header > .dropdown, .option-header > input { flex: 1 1 14rem; }
+    .option-header > button { flex: 0 0 auto; max-width: 100%; }
+    .option-add { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+    /* A quick selection locks only itself while applied, keeping it readable. */
+    .option.quick.locked { opacity: 0.65; }
+    .warning { color: color-mix(in srgb, #b35900 80%, CanvasText); overflow-wrap: anywhere; }
     .quick-summary {
-      margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere;
+      margin: 0; padding: 8px; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere;
       background: color-mix(in srgb, Canvas, CanvasText 7%); border-radius: 6px;
     }
-    .quick-dialog { max-width: min(560px, 90vw); }
-    .quick-dialog form { display: flex; flex-direction: column; gap: 8px; }
+    .quick-dialog { width: min(560px, 100%); max-width: calc(100vw - 32px); }
+    .quick-dialog form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
     .quick-dialog h2 { font-size: 1.1em; margin: 0; }
     .quick-dialog p { margin: 0; }
-    .dialog-choice { display: block; }
-    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-    input, button { font: inherit; padding: 4px 8px; }
+    .dialog-choice { display: block; max-width: 100%; }
+    .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    input, button, textarea { font: inherit; padding: 4px 8px; max-width: 100%; }
+    input, textarea { min-width: 0; }
     button { white-space: nowrap; }
     section > button { align-self: flex-start; }
-    .save-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .save-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; min-width: 0; max-width: 100%; }
     button.suggested { background: var(--accent); color: white; border: 1px solid var(--accent); border-radius: 4px; }
-    details { display: flex; flex-direction: column; gap: 6px; }
+    details { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
     details > button { float: right; }
     .log {
-      clear: both; margin: 6px 0 0; padding: 8px; min-height: 160px; max-height: min(400px, 40vh); overflow: auto;
-      white-space: pre-wrap; user-select: text;
+      clear: both; margin: 6px 0 0; padding: 8px; width: 100%; max-width: 100%;
+      min-height: min(160px, 20vh); max-height: min(400px, 40vh); overflow: auto;
+      white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
       /* Mixing toward the text color darkens the log in light themes and lightens it in dark ones. */
       background: color-mix(in srgb, Canvas, CanvasText 7%);
     }
     dialog {
+      max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto;
       background: Canvas; color: CanvasText; border: 1px solid var(--border); border-radius: 8px;
       box-shadow: 0 10px 30px color-mix(in srgb, CanvasText 30%, transparent);
     }
     dialog::backdrop { background: color-mix(in srgb, CanvasText 35%, transparent); }
-    dialog p { margin: 8px 16px; }
+    dialog p { margin: 8px 16px; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>

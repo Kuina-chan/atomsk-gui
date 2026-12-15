@@ -34,9 +34,10 @@ Atomsk GUI lets you work with atomic structures without using the command line d
   section. The GUI asks which species the atoms are taken from, counts the atoms after the options
   placed before the formula (including `-duplicate`), and expands the formula into
   `-select random <N> <species>` + `-substitute <species> <new species>` pairs. If no `-duplicate`
-  precedes the formula it warns that the small cell can only approximate the composition. The
-  options are locked (still visible) while the quick selection is applied; `Edit` unlocks them.
-  Before Atomsk runs, a dialog warns that quick selection is in beta and asks for confirmation.
+  precedes the formula it warns that the small cell can only approximate the composition. Only
+  the quick-selection row is locked (still visible) while it is applied; the other options stay
+  editable, and `Edit` unlocks the quick selection. Before Atomsk runs, a dialog warns that quick
+  selection is in beta and asks for confirmation.
 - **Save** a structure back to its file, or **Save as…** to a new path or format (this is also how
   you convert between formats).
 - The main screen offers `Save` and `Save as…` buttons, equivalent to the File menu entries
